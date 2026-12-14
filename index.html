@@ -1,0 +1,643 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visor de Cronología de Google</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1b1f24;--mut:#6b7380;--bd:#e2e5ea;--ac:#2563eb;--ac2:#dbeafe;--ok:#15803d;--bar:#3b82f6}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1317;--card:#171c22;--tx:#e8ebef;--mut:#8f98a5;--bd:#2a313a;--ac:#60a5fa;--ac2:#1e3a5f;--ok:#4ade80;--bar:#60a5fa}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.wrap{max-width:1250px;margin:0 auto;padding:18px 14px 60px}
+h1{margin:0 0 4px;font-size:1.6rem}
+.sub{color:var(--mut);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+.drop{display:block;border:2px dashed var(--bd);border-radius:12px;padding:26px 14px;text-align:center;cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:var(--ac);background:var(--ac2)}
+.drop small{color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:12px 22px;align-items:center;margin-top:12px}
+.row label{display:flex;gap:6px;align-items:center}
+.hint{color:var(--mut);font-size:.85rem;margin:10px 0 0}
+.status{margin-top:10px;font-size:.92rem}
+.status.err{color:#dc2626}
+#qbox{margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+progress{width:220px;height:10px}
+button,select,input[type=text],input[type=number]{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:5px 9px}
+button{cursor:pointer}
+button:hover{border-color:var(--ac)}
+button.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+nav.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+nav.tabs button{border-radius:20px}
+nav.tabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.filters{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.filters label{display:flex;gap:6px;align-items:center;font-size:.9rem}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px}
+.stat b{display:block;font-size:1.5rem}
+.stat span{color:var(--mut);font-size:.85rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:800px){.two{grid-template-columns:1fr}}
+.bar{display:grid;grid-template-columns:110px 1fr 60px;gap:8px;align-items:center;margin:4px 0;font-size:.88rem}
+.bar .fill{height:12px;border-radius:6px;background:var(--bar);min-width:2px}
+.bar .val{text-align:right;color:var(--mut)}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{padding:7px 9px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
+td.wr{white-space:normal;min-width:180px}
+th{cursor:pointer;user-select:none;position:sticky;top:0;background:var(--card);font-weight:600}
+th.num,td.num{text-align:right}
+th .ar{color:var(--ac)}
+td.n{color:var(--mut);width:1%}
+.pg{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:.88rem;color:var(--mut)}
+.tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;background:var(--ac2);font-size:.78rem}
+a{color:var(--ac)}
+.mut{color:var(--mut)}
+footer{margin-top:24px;color:var(--mut);font-size:.82rem}
+details summary{cursor:pointer;font-weight:600}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🗺️ Visor de Cronología de Google</h1>
+<p class="sub">Carga tu JSON de la Cronología y explora países, lugares y rankings. Todo se procesa en tu navegador.</p>
+
+<section class="card" id="load">
+  <label class="drop" id="drop">
+    <b>Arrastra aquí tu fichero JSON</b> o pulsa para seleccionarlo<br>
+    <small>Vale <code>Timeline.json</code> (exportación del móvil) y los ficheros de Takeout «Semantic Location History» (puedes elegir varios a la vez)</small>
+    <input type="file" id="file" accept=".json,application/json" multiple hidden>
+  </label>
+  <div class="row">
+    <label><input type="checkbox" id="optGeo" checked> Resolver país / provincia / pueblo con OpenStreetMap (Nominatim)</label>
+    <label>Precisión
+      <select id="optPrec">
+        <option value="0.05">Rápida (~5 km)</option>
+        <option value="0.02" selected>Equilibrada (~2 km)</option>
+        <option value="0.005">Precisa (~500 m)</option>
+      </select>
+    </label>
+    <label>Fusionar visitas al mismo lugar separadas menos de <input type="number" id="optMerge" value="12" min="0" max="168" style="width:4.2rem"> h</label>
+  </div>
+  <p class="hint">🔒 El fichero no sale de tu equipo. Si activas la resolución, solo se envían coordenadas sueltas (sin fechas) a nominatim.openstreetmap.org, a ritmo de 1 por segundo; los resultados se guardan en la caché del navegador para no repetirlos.</p>
+  <div id="status" class="status"></div>
+  <div id="qbox" hidden><progress id="prog" max="1" value="0"></progress><span id="qinfo"></span><button id="qbtn">Pausar</button></div>
+</section>
+
+<section id="app" hidden>
+  <nav class="tabs" id="tabs">
+    <button data-tab="resumen" class="on">Resumen</button>
+    <button data-tab="paises">Países</button>
+    <button data-tab="lugares">Lugares</button>
+    <button data-tab="rank">Rankings</button>
+  </nav>
+
+  <div class="card filters">
+    <label>Años <select id="fY0"></select> – <select id="fY1"></select></label>
+    <label>País <select id="fCountry"><option value="">Todos</option></select></label>
+    <label>Tipo <select id="fCat"></select></label>
+    <label>Buscar <input type="text" id="fQ" placeholder="nombre, pueblo, provincia…"></label>
+    <label><input type="checkbox" id="fHW" checked> Ocultar casa y trabajo</label>
+    <span class="mut" style="font-size:.8rem">País, tipo, búsqueda y casa/trabajo afectan a Lugares y Rankings; Países solo usa el rango de años.</span>
+  </div>
+
+  <div id="tab-resumen" class="tab">
+    <div class="stats" id="stats"></div>
+    <div class="two">
+      <div class="card"><b>Visitas por año</b><div id="barsYear"></div></div>
+      <div class="card"><b>Países con más días</b><div id="barsCountry"></div></div>
+    </div>
+    <div class="card" id="pendingBox" hidden></div>
+  </div>
+
+  <div id="tab-paises" class="tab" hidden>
+    <div class="card">
+      <div class="tools"><b>Países visitados</b><button id="csvPaises">Exportar CSV</button>
+        <span class="mut" style="font-size:.85rem">«Veces» = número de viajes/entradas distintas al país. 🏠 = país con más días.</span></div>
+      <div id="tPaises" class="tw"></div>
+    </div>
+  </div>
+
+  <div id="tab-lugares" class="tab" hidden>
+    <details class="card" open>
+      <summary>Identificar nombres y tipos (restaurantes, hoteles…)</summary>
+      <p class="hint">El formato nuevo de la Cronología no incluye nombres de sitios. Puedo consultar OpenStreetMap para los lugares más visitados que aún no tienen tipo (≈1 s por lugar). Es aproximado: se toma el elemento más cercano a las coordenadas, y en zonas muy densas puede acertar otro negocio vecino.</p>
+      <div class="row" style="margin-top:6px">
+        <label>Los <input type="number" id="enN" value="300" min="1" max="5000" style="width:5rem"> lugares más visitados</label>
+        <button class="pri" id="enBtn">Identificar</button>
+      </div>
+    </details>
+    <div class="card">
+      <div class="tools"><b id="lugTitle">Lugares</b><button id="csvLugares">Exportar CSV</button></div>
+      <div id="tLugares" class="tw"></div>
+    </div>
+  </div>
+
+  <div id="tab-rank" class="tab" hidden>
+    <div class="card">
+      <div class="tools"><b>Ranking por</b>
+        <select id="rkLevel">
+          <option value="town">Pueblos / ciudades</option>
+          <option value="province">Provincias</option>
+          <option value="region">Comunidades / regiones</option>
+          <option value="country">Países</option>
+          <option value="place">Lugares</option>
+        </select>
+        <button id="csvRank">Exportar CSV</button></div>
+      <div id="tRank" class="tw"></div>
+    </div>
+  </div>
+</section>
+
+<footer>Geocodificación: © colaboradores de OpenStreetMap (ODbL), vía Nominatim. Fechas en formato dd/mm/aaaa.</footer>
+</div>
+
+<script>
+/*CORE-START*/
+const PROV_TXT="C=A Coruña;VI=Álava;AB=Albacete;A=Alicante;AL=Almería;O=Asturias;AV=Ávila;BA=Badajoz;PM=Illes Balears;B=Barcelona;BU=Burgos;CC=Cáceres;CA=Cádiz;S=Cantabria;CS=Castellón;CR=Ciudad Real;CO=Córdoba;CU=Cuenca;GI=Girona;GR=Granada;GU=Guadalajara;SS=Gipuzkoa;H=Huelva;HU=Huesca;J=Jaén;LO=La Rioja;GC=Las Palmas;LE=León;L=Lleida;LU=Lugo;M=Madrid;MA=Málaga;MU=Murcia;NA=Navarra;OR=Ourense;P=Palencia;PO=Pontevedra;SA=Salamanca;TF=Santa Cruz de Tenerife;SG=Segovia;SE=Sevilla;SO=Soria;T=Tarragona;TE=Teruel;TO=Toledo;V=Valencia;VA=Valladolid;BI=Bizkaia;ZA=Zamora;Z=Zaragoza;CE=Ceuta;ML=Melilla";
+const REG_TXT="Andalucía=AL,CA,CO,GR,H,J,MA,SE;Aragón=HU,TE,Z;Principado de Asturias=O;Illes Balears=PM;Canarias=GC,TF;Cantabria=S;Castilla y León=AV,BU,LE,P,SA,SG,SO,VA,ZA;Castilla-La Mancha=AB,CR,CU,GU,TO;Cataluña=B,GI,L,T;Comunitat Valenciana=A,CS,V;Extremadura=BA,CC;Galicia=C,LU,OR,PO;Comunidad de Madrid=M;Región de Murcia=MU;Comunidad Foral de Navarra=NA;País Vasco=VI,SS,BI;La Rioja=LO;Ceuta=CE;Melilla=ML";
+const CP_TXT="01=VI,02=AB,03=A,04=AL,05=AV,06=BA,07=PM,08=B,09=BU,10=CC,11=CA,12=CS,13=CR,14=CO,15=C,16=CU,17=GI,18=GR,19=GU,20=SS,21=H,22=HU,23=J,24=LE,25=L,26=LO,27=LU,28=M,29=MA,30=MU,31=NA,32=OR,33=O,34=P,35=GC,36=PO,37=SA,38=TF,39=S,40=SG,41=SE,42=SO,43=T,44=TE,45=TO,46=V,47=VA,48=BI,49=ZA,50=Z,51=CE,52=ML";
+const UNI={'ES-MD':'M','ES-MC':'MU','ES-NC':'NA','ES-AS':'O','ES-CB':'S','ES-RI':'LO','ES-IB':'PM','ES-CE':'CE','ES-ML':'ML'};
+const PROV={},REG={},CP={};
+PROV_TXT.split(';').forEach(s=>{const [k,v]=s.split('=');PROV[k]=v;});
+REG_TXT.split(';').forEach(s=>{const [n,l]=s.split('=');l.split(',').forEach(c=>REG[c]=n);});
+CP_TXT.split(',').forEach(s=>{const [k,v]=s.split('=');CP[k]=v;});
+
+const LBL_CAT={restaurante:'Restaurante',alojamiento:'Hotel / alojamiento',bar:'Bar / café',tienda:'Tienda',turismo:'Turismo y ocio',transporte:'Transporte',otros:'Otros','':'Sin identificar'};
+const UNK={country:'(Sin resolver)',cc:'',region:'',province:'',town:'',unres:true};
+
+const S={visits:[],places:new Map(),cells:new Map(),fines:new Map(),prec:0.02,mergeMs:12*3600e3,
+  f:{y0:0,y1:9999,country:'',cat:'',q:'',hw:true},seen:new Set()};
+
+/* ---------- utilidades ---------- */
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function fmtDate(iso){return iso?iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4):'';}
+function extractLatLng(v){
+  if(v==null) return null;
+  if(typeof v==='object'){
+    if(v.latLng) return extractLatLng(v.latLng);
+    if(v.latitudeE7!=null&&v.longitudeE7!=null) return [v.latitudeE7/1e7,v.longitudeE7/1e7];
+    if(v.latitude!=null&&v.longitude!=null) return [+v.latitude,+v.longitude];
+    return null;
+  }
+  const m=String(v).match(/(-?\d+(?:\.\d+)?)\D+?(-?\d+(?:\.\d+)?)/);
+  if(!m) return null;
+  const a=+m[1],b=+m[2];
+  if(!isFinite(a)||!isFinite(b)||Math.abs(a)>90||Math.abs(b)>180) return null;
+  return [a,b];
+}
+function toMs(x){
+  if(x==null) return NaN;
+  if(typeof x==='number') return x;
+  if(/^\d{10,}$/.test(x)) return +x;
+  return Date.parse(x);
+}
+function dayOf(x,ms){
+  if(typeof x==='string'&&/^\d{4}-\d{2}-\d{2}/.test(x)) return x.slice(0,10);
+  return new Date(ms).toISOString().slice(0,10);
+}
+function addDays(set,sd,ed){
+  if(sd===ed){set.add(Date.parse(sd+'T00:00:00Z')/864e5);return;}
+  let t=Date.parse(sd+'T00:00:00Z'),e=Date.parse(ed+'T00:00:00Z');
+  if(isNaN(t)||isNaN(e)) return;
+  if(e<t) e=t;
+  for(let n=0;t<=e&&n<800;t+=864e5,n++) set.add(t/864e5);
+}
+
+/* ---------- parseo ---------- */
+function pushVisit(out,start,end,ll,pid,name,addr,sem){
+  const s=toMs(start); if(isNaN(s)) return false;
+  let e=toMs(end==null?start:end); if(isNaN(e)||e<s) e=s;
+  const sd=dayOf(start,s), ed=dayOf(end==null?start:end,e);
+  const key=s+'|'+(pid||ll[0].toFixed(4)+','+ll[1].toFixed(4));
+  if(S.seen.has(key)) return false;
+  S.seen.add(key);
+  out.push({s,e,sd,ed:ed<sd?sd:ed,lat:ll[0],lng:ll[1],pid:pid||'',name:name||'',addr:addr||'',sem:sem||'',hw:/HOME|WORK/i.test(sem||'')});
+  return true;
+}
+function parseFile(json,out){
+  let found=0;
+  if(!json||typeof json!=='object') return 0;
+  const segs=Array.isArray(json)?json:json.semanticSegments;
+  if(Array.isArray(segs)){
+    for(const s of segs){
+      const vis=s&&s.visit; if(!vis) continue;
+      const lvl=vis.hierarchyLevel; if(lvl!==undefined&&String(lvl)!=='0') continue;
+      const tc=vis.topCandidate||{};
+      const ll=extractLatLng(tc.placeLocation); if(!ll) continue;
+      if(pushVisit(out,s.startTime,s.endTime,ll,tc.placeId,'','',tc.semanticType)) found++;
+    }
+  }
+  if(Array.isArray(json.timelineObjects)){
+    for(const o of json.timelineObjects){
+      const pv=o&&o.placeVisit; if(!pv||!pv.location) continue;
+      const L=pv.location,d=pv.duration||{};
+      const ll=extractLatLng(L); if(!ll) continue;
+      if(pushVisit(out,d.startTimestamp||d.startTimestampMs,d.endTimestamp||d.endTimestampMs,ll,L.placeId,L.name,L.address,L.semanticType)) found++;
+    }
+  }
+  return found;
+}
+
+/* ---------- geografía ---------- */
+function parseEsAddr(addr){
+  if(!addr) return null;
+  const parts=addr.split(',').map(s=>s.trim()).filter(Boolean);
+  const last=parts[parts.length-1]||'';
+  if(!/^(españa|spain|espanya|espainia)$/i.test(last)) return null;
+  let cp='',town='';
+  for(const s of parts){const m=s.match(/^(\d{5})\s+(.+)$/); if(m){cp=m[1];town=m[2];break;}}
+  if(!cp) return null;
+  const pc=CP[cp.slice(0,2)]; if(!pc) return null;
+  return {country:'España',cc:'ES',region:REG[pc],province:PROV[pc],town:town.replace(/\s*\(.*\)$/,''),unres:false};
+}
+function normAdm(a){
+  const cc=(a.country_code||'').toUpperCase();
+  const town=a.city||a.town||a.village||a.municipality||a.hamlet||a.suburb||a.city_district||'';
+  let province='',region=a.state||a.region||'';
+  if(cc==='ES'){
+    const c6=a['ISO3166-2-lvl6'],c4=a['ISO3166-2-lvl4'];
+    const pc=c6?c6.replace('ES-',''):(UNI[c4]||'');
+    if(PROV[pc]){province=PROV[pc];region=REG[pc]||region;}
+    else province=a.province||a.county||'';
+  } else province=a.province||a.county||a.state_district||'';
+  return {country:a.country||'Desconocido',cc,region,province,town,unres:false};
+}
+function classifyOSM(cat,type){
+  if(cat==='amenity'){
+    if(['restaurant','fast_food','food_court'].includes(type)) return 'restaurante';
+    if(['cafe','bar','pub','biergarten','ice_cream','nightclub'].includes(type)) return 'bar';
+    if(['fuel','bus_station','ferry_terminal','parking','charging_station'].includes(type)) return 'transporte';
+    if(type==='marketplace') return 'tienda';
+    return 'otros';
+  }
+  if(cat==='tourism'){
+    if(['hotel','hostel','guest_house','motel','apartment','chalet','camp_site','caravan_site'].includes(type)) return 'alojamiento';
+    return 'turismo';
+  }
+  if(cat==='shop') return 'tienda';
+  if(['leisure','historic','natural'].includes(cat)) return 'turismo';
+  if(['aeroway','railway','public_transport'].includes(cat)) return 'transporte';
+  if(cat==='highway'&&type==='bus_stop') return 'transporte';
+  return '';
+}
+const KW=[
+ ['alojamiento',/hotel|hostal|hostel|pensi[oó]n|apartament|albergue|alojamiento|resort|camping|b&b|casa rural|parador|\binn\b|\bairbnb\b/i],
+ ['restaurante',/restaur|asador|pizzer|trattoria|taquer|mes[oó]n|tasca|taberna|bodeg[oó]n|hamburgues|burger|sushi|kebab|steak|grill|brasa|marisquer|chiringuito|pulper|ristorante|brasserie|bistro/i],
+ ['bar',/\bbar\b|caf[eé]\b|cafeter|\bpub\b|coffee|pasteler|helader|cervecer/i],
+ ['tienda',/supermerc|mercadona|carrefour|lidl|\bdia\b|tienda|\bshop\b|\bstore\b|centro comercial|zara|ikea|farmacia/i],
+ ['transporte',/aeropuerto|airport|estaci[oó]n|station|gasolinera|renfe|puerto|\bparking\b/i]
+];
+function kwCat(name){ if(!name) return ''; for(const [c,re] of KW) if(re.test(name)) return c; return ''; }
+function nameOf(p){ return p.name||(p.fine&&(p.fine.name||p.fine.addr))||''; }
+function calcCat(p){ return kwCat(p.name)||(p.fine&&p.fine.cat)||kwCat(p.fine&&p.fine.name)||''; }
+function admOf(p){ return (p.fine&&p.fine.adm)||p.off||S.cells.get(p.cell)||UNK; }
+function cellKey(lat,lng){ const z=S.prec; return z+'|'+Math.round(lat/z)+'|'+Math.round(lng/z); }
+
+/* ---------- ingest ---------- */
+function ingest(list){
+  list.sort((a,b)=>a.s-b.s);
+  S.visits=list; S.places=new Map();
+  for(const v of list){
+    const key=v.pid||(v.lat.toFixed(4)+','+v.lng.toFixed(4));
+    let p=S.places.get(key);
+    if(!p){
+      p={key,lat:v.lat,lng:v.lng,name:v.name,addr:v.addr,n:0,hw:v.hw,off:parseEsAddr(v.addr),fine:S.fines.get(key)||null,cell:'',cat:''};
+      S.places.set(key,p);
+    }
+    if(!p.name&&v.name) p.name=v.name;
+    p.n++; v.p=p;
+  }
+  for(const p of S.places.values()){ p.cell=cellKey(p.lat,p.lng); p.cat=calcCat(p); }
+}
+function recomputeCells(){ for(const p of S.places.values()) p.cell=cellKey(p.lat,p.lng); }
+
+/* ---------- filtros y agregación ---------- */
+function filterVisits(mode){
+  const f=S.f,txt=f.q.trim().toLowerCase();
+  return S.visits.filter(v=>{
+    const y=+v.sd.slice(0,4); if(y<f.y0||y>f.y1) return false;
+    if(mode==='years') return true;
+    const p=v.p;
+    if(f.hw&&v.hw) return false;
+    if(f.cat){ const c=p.cat; if(f.cat==='none'? c!=='' : c!==f.cat) return false; }
+    const a=admOf(p);
+    if(f.country&&a.country!==f.country) return false;
+    if(txt){
+      const hay=(nameOf(p)+' '+a.town+' '+a.province+' '+a.region+' '+a.country).toLowerCase();
+      if(!hay.includes(txt)) return false;
+    }
+    return true;
+  });
+}
+function aggregate(visits,level,mergeMs){
+  const map=new Map(),lastEnd=new Map(); let prevK=null;
+  for(const v of visits){
+    const p=v.p,a=admOf(p); if(a.unres) continue;
+    let k,name,sub;
+    switch(level){
+      case 'country': k=a.country; name=a.country; sub=''; break;
+      case 'region': k=a.country+'|'+a.region; name=a.region||'(sin comunidad)'; sub=a.country; break;
+      case 'province': k=a.country+'|'+a.region+'|'+a.province; name=a.province||'(sin provincia)'; sub=[a.region,a.country].filter(Boolean).join(' · '); break;
+      case 'town': k=a.country+'|'+a.province+'|'+a.town; name=a.town||'(sin población)'; sub=[a.province,a.country].filter(Boolean).join(' · '); break;
+      default: k=p.key; name=nameOf(p)||('Lugar sin nombre ('+p.lat.toFixed(4)+', '+p.lng.toFixed(4)+')'); sub=[a.town,a.province,a.country].filter(Boolean).join(' · ');
+    }
+    let r=map.get(k);
+    if(!r){
+      r={k,name,sub,level,cc:a.cc,country:a.country,region:a.region,province:a.province,town:a.town,
+         visits:0,stays:0,days:new Set(),places:new Set(),provs:new Set(),towns:new Set(),regs:new Set(),
+         first:v.sd,last:v.ed,lat:p.lat,lng:p.lng,p:level==='place'?p:null};
+      map.set(k,r);
+    }
+    r.visits++; addDays(r.days,v.sd,v.ed); r.places.add(p.key);
+    if(a.province) r.provs.add(a.province); if(a.town) r.towns.add(a.town); if(a.region) r.regs.add(a.region);
+    let isNew;
+    if(level==='place'){ const le=lastEnd.get(k); isNew=(le===undefined)||(v.s-le>mergeMs); lastEnd.set(k,Math.max(v.e,le||0)); }
+    else isNew=(k!==prevK);
+    if(isNew) r.stays++;
+    prevK=k;
+    if(v.sd<r.first) r.first=v.sd;
+    if(v.ed>r.last) r.last=v.ed;
+  }
+  return [...map.values()];
+}
+/*CORE-END*/
+
+/* ======================= UI ======================= */
+const $=id=>document.getElementById(id);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+/* ---- caché IndexedDB ---- */
+const DB={db:null,
+  async open(){ try{ this.db=await new Promise((res,rej)=>{const r=indexedDB.open('cronologia-geo',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}); }catch(e){this.db=null;} },
+  all(){ return new Promise(res=>{ const m=new Map(); if(!this.db) return res(m);
+    try{ const rq=this.db.transaction('kv').objectStore('kv').openCursor();
+      rq.onsuccess=()=>{const c=rq.result; if(c){m.set(c.key,c.value);c.continue();} else res(m);};
+      rq.onerror=()=>res(m); }catch(e){res(m);} }); },
+  put(k,v){ if(!this.db) return; try{this.db.transaction('kv','readwrite').objectStore('kv').put(v,k);}catch(e){} }
+};
+
+/* ---- Nominatim ---- */
+async function nomi(lat,lng,zoom){
+  const url='https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat='+lat+'&lon='+lng+'&zoom='+zoom+'&addressdetails=1&accept-language=es';
+  const r=await fetch(url);
+  if(r.status===429||r.status===503) throw {retry:true};
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  return r.json();
+}
+const Q={running:false,stop:false,tasks:[],total:0};
+function updateQ(){
+  const left=Q.tasks.length;
+  $('qbox').hidden=!Q.total;
+  $('prog').max=Math.max(1,Q.total); $('prog').value=Q.total-left;
+  if(left) $('qinfo').textContent='Resolviendo ubicaciones: '+(Q.total-left)+' / '+Q.total+' · quedan ≈ '+Math.max(1,Math.ceil(left*1.2/60))+' min';
+  else $('qinfo').textContent=Q.total?'Ubicaciones resueltas ✔':'';
+  $('qbtn').hidden=!left;
+  $('qbtn').textContent=Q.running?'Pausar':'Reanudar';
+}
+let rT=null;
+function scheduleRender(){ if(rT) return; rT=setTimeout(()=>{rT=null;refreshCountrySelect();render();},1500); }
+async function doTask(t){
+  if(t.kind==='cell'){
+    const j=await nomi(t.lat,t.lng,14);
+    const adm=(j&&j.address)?normAdm(j.address):{country:'Desconocido (mar / sin datos)',cc:'',region:'',province:'',town:'',unres:false};
+    S.cells.set(t.key,adm); DB.put('c|'+t.key,adm);
+  } else {
+    const j=await nomi(t.p.lat,t.p.lng,18); const a=j&&j.address;
+    const f={done:1,name:((j&&j.name)||'').trim(),addr:a?[a.road,a.house_number].filter(Boolean).join(' '):'',
+             cat:(j&&j.category)?classifyOSM(j.category,j.type):'',adm:a?normAdm(a):null};
+    t.p.fine=f; t.p.cat=calcCat(t.p); S.fines.set(t.p.key,f); DB.put('p|'+t.p.key,f);
+  }
+}
+async function runQueue(){
+  if(Q.running) return; Q.running=true; Q.stop=false; updateQ();
+  let fails=0,tries=0;
+  while(Q.tasks.length&&!Q.stop){
+    const t=Q.tasks[0];
+    try{ await doTask(t); Q.tasks.shift(); fails=0; tries=0; }
+    catch(e){
+      if(e&&e.retry){ setStatus('Nominatim pide ir más despacio; espero 30 s…'); await sleep(30000); continue; }
+      fails++; tries++;
+      if(tries>=3){ Q.tasks.shift(); tries=0; }
+      if(fails>=6){ Q.stop=true; setStatus('Pausado por errores de red al contactar con Nominatim. Pulsa «Reanudar» cuando haya conexión.',true); break; }
+      await sleep(3000); continue;
+    }
+    updateQ(); scheduleRender();
+    await sleep(1100);
+  }
+  Q.running=false; updateQ(); refreshCountrySelect(); render();
+}
+function buildTasks(){
+  const cells=new Map();
+  for(const p of S.places.values()){
+    if(p.off||(p.fine&&p.fine.adm)||S.cells.has(p.cell)) continue;
+    const c=cells.get(p.cell);
+    if(c) c.n+=p.n; else cells.set(p.cell,{kind:'cell',key:p.cell,lat:p.lat,lng:p.lng,n:p.n});
+  }
+  const ct=[...cells.values()].sort((a,b)=>b.n-a.n);
+  Q.tasks=ct.concat(Q.tasks.filter(t=>t.kind==='fine'));
+  Q.total=Q.tasks.length; updateQ();
+}
+function startGeo(){ if($('optGeo').checked&&Q.tasks.length) runQueue(); }
+
+/* ---- carga ---- */
+function setStatus(t,err){ const s=$('status'); s.textContent=t; s.className='status'+(err?' err':''); }
+async function loadFiles(files){
+  if(!files||!files.length) return;
+  setStatus('Leyendo '+files.length+' fichero(s)…');
+  await sleep(30);
+  S.seen=new Set(); const out=[]; let bad=[],raw=false;
+  for(const f of files){
+    try{
+      const json=JSON.parse(await f.text());
+      if(json&&!Array.isArray(json)&&Array.isArray(json.locations)&&!json.semanticSegments&&!json.timelineObjects) raw=true;
+      const n=parseFile(json,out);
+      if(!n) bad.push(f.name);
+    }catch(e){ bad.push(f.name+' (JSON no válido)'); }
+  }
+  if(!out.length){
+    setStatus(raw?'Este fichero parece Records.json (ubicaciones en bruto) y no contiene visitas a lugares. Usa Timeline.json o los ficheros «Semantic Location History».'
+                 :'No he encontrado visitas a lugares en el/los fichero(s)'+(bad.length?': '+bad.join(', '):'')+'.',true);
+    return;
+  }
+  S.prec=+$('optPrec').value; S.mergeMs=Math.max(0,+$('optMerge').value||0)*3600e3;
+  const cache=await DB.all();
+  S.cells=new Map(); S.fines=new Map();
+  for(const [k,v] of cache){ if(k.startsWith('c|')) S.cells.set(k.slice(2),v); else if(k.startsWith('p|')) S.fines.set(k.slice(2),v); }
+  ingest(out);
+  Q.tasks=[]; Q.total=0;
+  const ys=[...new Set(S.visits.map(v=>+v.sd.slice(0,4)))].sort((a,b)=>a-b);
+  const opt=ys.map(y=>'<option value="'+y+'">'+y+'</option>').join('');
+  $('fY0').innerHTML=opt; $('fY1').innerHTML=opt;
+  S.f.y0=ys[0]; S.f.y1=ys[ys.length-1]; $('fY0').value=S.f.y0; $('fY1').value=S.f.y1;
+  setStatus('✔ '+S.visits.length.toLocaleString('es')+' visitas en '+S.places.size.toLocaleString('es')+' lugares ('+fmtDate(S.visits[0].sd)+' – '+fmtDate(S.visits[S.visits.length-1].ed)+')'+(bad.length?' · sin visitas en: '+bad.join(', '):''));
+  $('app').hidden=false;
+  buildTasks(); refreshCountrySelect(); render();
+  startGeo();
+}
+
+/* ---- tablas ---- */
+class TV{
+  constructor(el,cols,opt){ opt=opt||{}; this.el=el;this.cols=cols;this.rows=[];this.pg=0;this.size=opt.size||50;this.sk=opt.sk||0;this.dir=opt.dir||-1;
+    el.addEventListener('click',e=>{
+      const th=e.target.closest('th[data-i]');
+      if(th){ const i=+th.dataset.i; if(this.sk===i) this.dir*=-1; else{this.sk=i;this.dir=this.cols[i].num?-1:1;} this.pg=0; this.draw(); return; }
+      const b=e.target.closest('button[data-pg]'); if(b){ this.pg=+b.dataset.pg; this.draw(); }
+    });
+  }
+  setRows(r){ this.rows=r; this.pg=Math.min(this.pg,Math.max(0,Math.ceil(r.length/this.size)-1)); this.draw(); }
+  sorted(){
+    const c=this.cols[this.sk]||this.cols[0],f=c.v,d=this.dir;
+    return [...this.rows].sort((a,b)=>{ const x=f(a),y=f(b);
+      if(typeof x==='string'&&typeof y==='string') return x.localeCompare(y,'es')*d;
+      return x<y?-d:x>y?d:0; });
+  }
+  draw(){
+    const rows=this.sorted(),n=rows.length,pages=Math.max(1,Math.ceil(n/this.size)),st=this.pg*this.size;
+    let h='<table><thead><tr><th class="num">#</th>'+this.cols.map((c,i)=>'<th data-i="'+i+'" class="'+(c.num?'num':'')+'">'+esc(c.h)+(i===this.sk?' <span class="ar">'+(this.dir>0?'▲':'▼')+'</span>':'')+'</th>').join('')+'</tr></thead><tbody>';
+    rows.slice(st,st+this.size).forEach((r,i)=>{
+      h+='<tr><td class="n num">'+(st+i+1)+'</td>'+this.cols.map(c=>'<td class="'+(c.num?'num ':'')+(c.wr?'wr':'')+'">'+(c.f?c.f(r):esc(c.t?c.t(r):c.v(r)))+'</td>').join('')+'</tr>';
+    });
+    if(!n) h+='<tr><td colspan="'+(this.cols.length+1)+'" class="mut">Sin resultados con estos filtros.</td></tr>';
+    h+='</tbody></table><div class="pg"><button data-pg="'+Math.max(0,this.pg-1)+'" '+(this.pg===0?'disabled':'')+'>◀</button><span>Página '+(this.pg+1)+' de '+pages+' · '+n.toLocaleString('es')+' filas</span><button data-pg="'+Math.min(pages-1,this.pg+1)+'" '+(this.pg>=pages-1?'disabled':'')+'>▶</button></div>';
+    this.el.innerHTML=h;
+  }
+}
+function col(h,v,o){ return Object.assign({h,v},o||{}); }
+function csv(tv,name){
+  const q=s=>'"'+String(s==null?'':s).replace(/"/g,'""')+'"';
+  const lines=[tv.cols.map(c=>q(c.h)).join(';')];
+  tv.sorted().forEach(r=>lines.push(tv.cols.map(c=>q(c.t?c.t(r):c.v(r))).join(';')));
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob(['﻿'+lines.join('\n')],{type:'text/csv;charset=utf-8'}));
+  a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+function flag(cc){ return cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0)))+' ':''; }
+function mapLink(r){ return '<a href="https://www.google.com/maps?q='+r.lat+','+r.lng+'" target="_blank" rel="noopener">'+esc(r.name)+'</a>'; }
+
+const colsPaises=[
+  col('País',r=>r.name,{f:r=>flag(r.cc)+esc(r.name)+(r.home?' 🏠':'')}),
+  col('Veces',r=>r.stays,{num:1}),
+  col('Días',r=>r.days.size,{num:1,t:r=>r.days.size}),
+  col('Visitas',r=>r.visits,{num:1}),
+  col('Lugares',r=>r.places.size,{num:1}),
+  col('Provincias/estados',r=>r.provs.size,{num:1}),
+  col('Primer año',r=>r.first.slice(0,4),{num:1}),
+  col('Último año',r=>r.last.slice(0,4),{num:1}),
+  col('Última visita',r=>r.last,{t:r=>fmtDate(r.last)})
+];
+const colsLugares=[
+  col('Lugar',r=>r.name,{wr:1,f:mapLink}),
+  col('Tipo',r=>LBL_CAT[r.p.cat]||'',{f:r=>r.p.cat?'<span class="tag">'+esc(LBL_CAT[r.p.cat])+'</span>':'<span class="mut">—</span>',t:r=>LBL_CAT[r.p.cat]||''}),
+  col('Pueblo',r=>r.town),col('Provincia',r=>r.province),col('Comunidad',r=>r.region),col('País',r=>r.country),
+  col('Veces',r=>r.stays,{num:1}),col('Días',r=>r.days.size,{num:1}),
+  col('Última visita',r=>r.last,{t:r=>fmtDate(r.last)})
+];
+function colsRank(level){
+  const a=[col('Nombre',r=>r.name,{wr:1,f:level==='place'?mapLink:undefined}),col('Ubicación',r=>r.sub,{wr:1}),
+    col('Veces',r=>r.stays,{num:1}),col('Días',r=>r.days.size,{num:1}),col('Visitas',r=>r.visits,{num:1})];
+  if(level!=='place') a.push(col('Lugares distintos',r=>r.places.size,{num:1}));
+  a.push(col('Última visita',r=>r.last,{t:r=>fmtDate(r.last)}));
+  return a;
+}
+let tvP,tvL,tvR;
+
+/* ---- render ---- */
+function refreshCountrySelect(){
+  const sel=$('fCountry'),cur=S.f.country;
+  const set=new Set(); for(const p of S.places.values()){ const a=admOf(p); if(!a.unres) set.add(a.country); }
+  const arr=[...set].sort((a,b)=>a.localeCompare(b,'es'));
+  const key=arr.join('|'); if(sel.dataset.k===key) return; sel.dataset.k=key;
+  sel.innerHTML='<option value="">Todos</option>'+arr.map(c=>'<option>'+esc(c)+'</option>').join('');
+  sel.value=cur;
+}
+function bars(el,items){
+  const mx=Math.max(1,...items.map(i=>i[1]));
+  el.innerHTML=items.map(([l,v,t])=>'<div class="bar"><span>'+esc(l)+'</span><div class="fill" style="width:'+(v/mx*100)+'%"></div><span class="val">'+esc(t!=null?t:v.toLocaleString('es'))+'</span></div>').join('')||'<span class="mut">Sin datos</span>';
+}
+function renderResumen(){
+  const vs=filterVisits('years'); const days=new Set(),places=new Set(),yc=new Map();
+  vs.forEach(v=>{ addDays(days,v.sd,v.ed); places.add(v.p.key); const y=v.sd.slice(0,4); yc.set(y,(yc.get(y)||0)+1); });
+  const paises=aggregate(vs,'country',S.mergeMs);
+  const provs=aggregate(vs,'province',S.mergeMs).filter(r=>r.cc==='ES'&&r.province);
+  const pend=vs.filter(v=>admOf(v.p).unres).length;
+  const st=[[vs.length.toLocaleString('es'),'visitas'],[places.size.toLocaleString('es'),'lugares distintos'],[paises.length,'países'],
+    [provs.length+' / 52','provincias de España'],[days.size.toLocaleString('es'),'días con visitas'],
+    [vs.length?fmtDate(vs[0].sd)+' – '+fmtDate(vs[vs.length-1].ed):'—','periodo']];
+  $('stats').innerHTML=st.map(s=>'<div class="stat"><b>'+esc(s[0])+'</b><span>'+esc(s[1])+'</span></div>').join('');
+  bars($('barsYear'),[...yc].sort().map(([y,n])=>[y,n]));
+  bars($('barsCountry'),paises.sort((a,b)=>b.days.size-a.days.size).slice(0,10).map(r=>[r.name,r.days.size,r.days.size+' d']));
+  const pb=$('pendingBox');
+  if(pend){ pb.hidden=false; pb.innerHTML='⏳ <b>'+pend.toLocaleString('es')+'</b> visitas todavía sin país/provincia asignado'+(Q.tasks.length?' (resolviendo en segundo plano…)':($('optGeo').checked?'.':'. Activa la resolución con OpenStreetMap y vuelve a cargar el fichero.')); }
+  else pb.hidden=true;
+}
+function renderPaises(){
+  const rows=aggregate(filterVisits('years'),'country',S.mergeMs);
+  let best=null; rows.forEach(r=>{ if(!best||r.days.size>best.days.size) best=r; }); if(best) best.home=true;
+  tvP.setRows(rows);
+}
+function renderLugares(){
+  const rows=aggregate(filterVisits('full'),'place',S.mergeMs);
+  $('lugTitle').textContent='Lugares ('+rows.length.toLocaleString('es')+')';
+  tvL.setRows(rows);
+}
+function renderRank(){
+  const level=$('rkLevel').value;
+  if(tvR.level!==level){ tvR.level=level; tvR.cols=colsRank(level); tvR.sk=2; tvR.dir=-1; }
+  tvR.setRows(aggregate(filterVisits('full'),level,S.mergeMs));
+}
+let curTab='resumen';
+function render(){
+  if($('app').hidden) return;
+  if(curTab==='resumen') renderResumen();
+  else if(curTab==='paises') renderPaises();
+  else if(curTab==='lugares') renderLugares();
+  else renderRank();
+}
+function enrich(){
+  const vs=filterVisits('years'),cnt=new Map();
+  vs.forEach(v=>cnt.set(v.p,(cnt.get(v.p)||0)+1));
+  const n=Math.max(1,+$('enN').value||300);
+  const cand=[...cnt].filter(([p])=>!(p.fine&&p.fine.done)&&!p.cat&&!(S.f.hw&&p.hw)).sort((a,b)=>b[1]-a[1]).slice(0,n);
+  if(!cand.length){ setStatus('No quedan lugares sin identificar en el rango seleccionado.'); return; }
+  const had=Q.tasks.length;
+  cand.forEach(([p])=>Q.tasks.push({kind:'fine',p}));
+  Q.total=had?Q.total+cand.length:cand.length;
+  $('optGeo').checked=true; updateQ(); runQueue();
+}
+
+/* ---- eventos ---- */
+function init(){
+  tvP=new TV($('tPaises'),colsPaises,{sk:2,dir:-1});
+  tvL=new TV($('tLugares'),colsLugares,{sk:6,dir:-1});
+  tvR=new TV($('tRank'),colsRank('town'),{sk:2,dir:-1}); tvR.level='town';
+  const cat=$('fCat'); cat.innerHTML='<option value="">Todos</option>'+Object.keys(LBL_CAT).filter(k=>k).map(k=>'<option value="'+k+'">'+LBL_CAT[k]+'</option>').join('')+'<option value="none">Sin identificar</option>';
+  $('file').addEventListener('change',e=>loadFiles([...e.target.files]));
+  const d=$('drop');
+  ['dragenter','dragover'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.add('over');}));
+  ['dragleave','drop'].forEach(ev=>d.addEventListener(ev,e=>{e.preventDefault();d.classList.remove('over');}));
+  d.addEventListener('drop',e=>loadFiles([...e.dataTransfer.files]));
+  $('tabs').addEventListener('click',e=>{
+    const b=e.target.closest('button[data-tab]'); if(!b) return; curTab=b.dataset.tab;
+    document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
+    document.querySelectorAll('.tab').forEach(t=>t.hidden=(t.id!=='tab-'+curTab)); render();
+  });
+  const sync=()=>{ S.f.y0=+$('fY0').value; S.f.y1=+$('fY1').value; S.f.country=$('fCountry').value; S.f.cat=$('fCat').value; S.f.q=$('fQ').value; S.f.hw=$('fHW').checked; render(); };
+  ['fY0','fY1','fCountry','fCat','fHW','rkLevel'].forEach(id=>$(id).addEventListener('change',sync));
+  let qt; $('fQ').addEventListener('input',()=>{clearTimeout(qt);qt=setTimeout(sync,250);});
+  $('optMerge').addEventListener('change',()=>{ S.mergeMs=Math.max(0,+$('optMerge').value||0)*3600e3; render(); });
+  $('optPrec').addEventListener('change',()=>{ if($('app').hidden) return; S.prec=+$('optPrec').value; recomputeCells(); buildTasks(); refreshCountrySelect(); render(); startGeo(); });
+  $('optGeo').addEventListener('change',()=>{ if($('optGeo').checked) startGeo(); else Q.stop=true; });
+  $('qbtn').addEventListener('click',()=>{ if(Q.running) Q.stop=true; else runQueue(); });
+  $('enBtn').addEventListener('click',enrich);
+  $('csvPaises').addEventListener('click',()=>csv(tvP,'paises_visitados.csv'));
+  $('csvLugares').addEventListener('click',()=>csv(tvL,'lugares_visitados.csv'));
+  $('csvRank').addEventListener('click',()=>csv(tvR,'ranking_'+tvR.level+'.csv'));
+  DB.open();
+}
+init();
+</script>
+</body>
+</html>
